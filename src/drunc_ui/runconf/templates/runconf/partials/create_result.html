@@ -1,0 +1,9 @@
+{% if created_config %}
+  <div class="alert alert-success" role="status">
+    Created <code class="text-break">{{ created_config.path }}</code>
+  </div>
+  <p class="mb-1">Boot it with:</p>
+  <pre class="mb-0"><code>{{ created_config.drunc_command }}</code></pre>
+{% else %}
+  <div class="alert alert-danger mb-0" role="alert">{{ selection_error }}</div>
+{% endif %}

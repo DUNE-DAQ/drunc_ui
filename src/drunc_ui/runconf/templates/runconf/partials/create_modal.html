@@ -1,0 +1,58 @@
+<div class="modal fade"
+     id="createConfigModal"
+     tabindex="-1"
+     aria-labelledby="createConfigModalLabel"
+     aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 class="modal-title h5" id="createConfigModalLabel">Create Run Configuration</h2>
+        <button type="button"
+                class="btn-close"
+                data-bs-dismiss="modal"
+                aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <table class="table table-sm">
+          <tbody>
+            <tr>
+              <th scope="row">Session</th>
+              <td>{{ selected_config.session_in_config }}</td>
+            </tr>
+            <tr>
+              <th scope="row">Working copy</th>
+              <td class="text-break">{{ selected_config.current_config_file }}</td>
+            </tr>
+          </tbody>
+        </table>
+        <div id="create-config-result" aria-live="polite">
+          <p>Create a run configuration from this working copy?</p>
+          <button type="button"
+                  class="btn btn-success"
+                  id="confirm-create-run-config"
+                  hx-post="{% url 'runconf:create_config' %}"
+                  hx-include="#daqVersion, #daqSession"
+                  hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'
+                  hx-target="#create-config-result"
+                  hx-swap="innerHTML">Create</button>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+  (() => {
+    // Creating replaces the prompt with the result, so put the prompt back
+    // once the modal closes, ready for the next run.
+    const modal = document.getElementById("createConfigModal");
+    const result = document.getElementById("create-config-result");
+    const prompt = result.innerHTML;
+    modal.addEventListener("hidden.bs.modal", () => {
+      result.innerHTML = prompt;
+      htmx.process(result);
+    });
+  })();
+</script>
