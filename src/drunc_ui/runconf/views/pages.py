@@ -49,20 +49,16 @@ def _selection_context(params: QueryDict) -> tuple[dict[str, Any], MockRunconfSe
 
     selected_config = None
     if selected_session:
-        outcome = service.open_configuration(
+        service.open_configuration(
             {"selection": {"version": selected_version, "session": selected_session}}
         )
-        if outcome["response"]["outcome"] == "SUCCESS":
-            info = service.get_configuration_info()
-            selected_config = {
-                "daq_config": info.get("config_file", ""),
-                "current_config_file": info.get("current_file", ""),
-                "session_in_config": info.get("session_name", ""),
-                "tree": json.dumps(info["config_tree"], indent=2, ensure_ascii=False),
-            }
-        else:
-            selection_error = outcome["response"].get("message", "Failed to open configuration.")
-            selected_session = ""
+        info = service.get_configuration_info()
+        selected_config = {
+            "daq_config": info.get("config_file", ""),
+            "current_config_file": info.get("current_file", ""),
+            "session_in_config": info.get("session_name", ""),
+            "tree": json.dumps(info["config_tree"], indent=2, ensure_ascii=False),
+        }
 
     context = {
         "apparatus": initialisation["apparatus"],
@@ -97,14 +93,11 @@ def create_config(request: HttpRequest) -> HttpResponse:
         return render(request=request, template_name=TEMPLATE, context=context)
 
     created = service.runconf_command({"command": "CREATE_QUIT"})
-    # CREATE_QUIT details are a StringValue holding the created file's path.
-    path = created.get("details", {"@type": ""}).get("value")
-    if created["response"]["outcome"] != "SUCCESS" or path is None:
-        context["selection_error"] = created["response"].get(
-            "message", "Failed to create the run configuration."
-        )
+    if created["response"]["outcome"] != "SUCCESS" or "details" not in created:
+        context["selection_error"] = "Failed to create the run configuration."
         return render(request=request, template_name=TEMPLATE, context=context)
 
+    path = created["details"]["value"]
     session_name = selected_config["session_in_config"]
     context["created_config"] = {
         "session_id": session_name,

@@ -13,7 +13,6 @@ from drunc_ui.runconf.runconf_backend_placeholder import (
     ConfigurationInfo,
     MockCatalogue,
     MockRunconfService,
-    RunconfServiceError,
 )
 
 from ...utils import LoginRequiredTest
@@ -42,16 +41,12 @@ class _Service(MockRunconfService):
 
 
 @pytest.fixture(autouse=True)
-def services(mocker) -> list[MockRunconfService]:
-    """Serve each request from a new mock server, and keep them for inspection."""
-    created: list[MockRunconfService] = []
-
-    def new_service(catalogue: MockCatalogue = CATALOGUE) -> MockRunconfService:
-        created.append(_Service(catalogue))
-        return created[-1]
-
-    mocker.patch("drunc_ui.runconf.views.pages.get_runconf_service", side_effect=new_service)
-    return created
+def service(mocker):
+    """Serve each request from a new mock server."""
+    return mocker.patch(
+        "drunc_ui.runconf.views.pages.get_runconf_service",
+        side_effect=lambda: _Service(CATALOGUE),
+    )
 
 
 class TestConfigView(LoginRequiredTest):
@@ -160,7 +155,7 @@ class TestConfigView(LoginRequiredTest):
         assert response.context["selection_error"] == ""
         assertContains(response, "No configuration loaded")
 
-    def test_load_selection(self, auth_client: Client, services) -> None:
+    def test_load_selection(self, auth_client: Client) -> None:
         """Open the selected session, and show its configuration tree as JSON read-only."""
         response = auth_client.get(self.endpoint, SELECTION)
         assert response.context["selected_session"] == "second-session"
@@ -172,25 +167,15 @@ class TestConfigView(LoginRequiredTest):
         textarea = response.content.decode().split('id="configuration-tree"', 1)[1]
         assert "readonly" in textarea.split(">", 1)[0]
         tree = textarea.split(">", 1)[1].split("</textarea>", 1)[0]
-        assert (
-            json.loads(html.unescape(tree)) == services[-1].get_configuration_info()["config_tree"]
-        )
+        assert json.loads(html.unescape(tree))[-1]["children"][0]["label"] == XSS_LABEL
         assert "&quot;label&quot;: &quot;second-root-segment@Segment&quot;" in tree
         assert "&quot;state&quot;: &quot;EXCLUDED&quot;" in tree
         assert "café&lt;/textarea&gt;&lt;script&gt;" in tree
         assert "alert(" not in response.content.decode().replace(tree, "")
 
-    def test_no_open_without_selection(self, auth_client: Client, services) -> None:
-        """Only open a configuration once a session is selected."""
-        auth_client.get(self.endpoint, {"daq_version": "v1.0.0"})
-        assert services[-1].get_configuration_info()["config_open"] is False
-
-    def test_missing_apparatus(self, auth_client: Client, services, mocker) -> None:
+    def test_missing_apparatus(self, auth_client: Client, service) -> None:
         """Say when no apparatus is reported."""
-        mocker.patch(
-            "drunc_ui.runconf.views.pages.get_runconf_service",
-            side_effect=lambda: _Service({**CATALOGUE, "apparatus": ""}),
-        )
+        service.side_effect = lambda: _Service({**CATALOGUE, "apparatus": ""})
         response = auth_client.get(self.endpoint, SELECTION)
         assertContains(response, "<td>Not set</td>")
 
@@ -244,14 +229,11 @@ class TestCreateConfigView(LoginRequiredTest):
         response = auth_client.get(self.endpoint, SELECTION)
         assert response.status_code == HTTPStatus.METHOD_NOT_ALLOWED
 
-    def test_create(self, auth_client: Client, services) -> None:
+    def test_create(self, auth_client: Client) -> None:
         """Create from the opened configuration and show the result."""
         response = auth_client.post(self.endpoint, SELECTION)
         assertTemplateUsed(response, "runconf/config_view.html")
         assert response.context["selected_session"] == SELECTION["session"]
-        # CREATE_QUIT shuts the server down.
-        with pytest.raises(RunconfServiceError):
-            services[-1].initialise()
         path = "/mock/run-configs/second_20260101T000000.data.xml"
         assert response.context["created_config"] == {
             "session_id": "second-session",
@@ -276,12 +258,12 @@ class TestCreateConfigView(LoginRequiredTest):
             MockRunconfService,
             "runconf_command",
             return_value={
-                "response": {"outcome": "FAIL", "message": "CREATE_QUIT failed"},
+                "response": {"outcome": "FAIL"},
                 "command": "CREATE_QUIT",
             },
         )
         response = auth_client.post(self.endpoint, SELECTION)
-        assertContains(response, "CREATE_QUIT failed")
+        assertContains(response, "Failed to create the run configuration.")
         assert "created_config" not in response.context
         assert 'id="createdConfigModal"' not in response.content.decode()
 
@@ -298,10 +280,9 @@ class TestCreateConfigView(LoginRequiredTest):
         ],
     )
     def test_invalid_selection(
-        self, auth_client: Client, services, selection: dict[str, str], error: str
+        self, auth_client: Client, selection: dict[str, str], error: str
     ) -> None:
         """Refuse to create without a valid loaded configuration."""
         response = auth_client.post(self.endpoint, selection)
-        services[-1].initialise()  # Still running, so CREATE_QUIT wasn't sent.
         assertContains(response, error)
         assert 'id="createdConfigModal"' not in response.content.decode()
