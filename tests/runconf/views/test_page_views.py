@@ -36,13 +36,8 @@ class TestConfigView(LoginRequiredTest):
         assert f'hx-get="{reverse("runconf:configuration_selection")}"' in selection
         assert 'hx-trigger="load"' in selection
 
-    def test_modals_rendered(self, auth_client: Client) -> None:
-        """Render the help modal and the create confirmation modal."""
+    def test_help_modal_rendered(self, auth_client: Client) -> None:
+        """Render the help modal on the page."""
         content = auth_client.get(self.endpoint).content.decode()
-        assert 'id="createConfigModal"' in content
         assert 'id="helpModal"' in content
         assert "Welcome to the Run Configuration Editor" in content
-        confirm = content.split('id="confirm-create-run-config"', 1)[1].split(">", 1)[0]
-        assert f'hx-post="{reverse("runconf:create_config")}"' in confirm
-        assert 'hx-target="#configuration-selection"' in confirm
-        assert "X-CSRFToken" in confirm

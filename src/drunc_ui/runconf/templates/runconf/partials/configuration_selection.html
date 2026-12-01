@@ -3,9 +3,6 @@
      hx-swap="outerHTML"
      hx-sync="this:replace">
   {% if selection_error %}<div class="alert alert-danger" role="alert">{{ selection_error }}</div>{% endif %}
-  {% if created_config %}
-    {% include "runconf/partials/created_modal.html" %}
-  {% endif %}
   <div class="row mb-4">
     <div class="col-md-6">
       <label for="daqVersion" class="form-label">DAQ Version</label>
@@ -115,4 +112,7 @@
       </div>
     </div>
   </div>
+  {% if selected_config %}
+    {% include "runconf/partials/create_modal.html" %}
+  {% endif %}
 </div>
