@@ -50,6 +50,11 @@ def service(mocker):
     )
 
 
+def _button(content: str, button_id: str) -> str:
+    """Return the opening tag attributes of the button with ``button_id``."""
+    return content.split(f'id="{button_id}"', 1)[1].split(">", 1)[0]
+
+
 class TestConfigurationSelectionView(LoginRequiredTest):
     """Test the configuration selection partial view."""
 
@@ -162,3 +167,23 @@ class TestConfigurationSelectionView(LoginRequiredTest):
         service.side_effect = lambda: _Service({**CATALOGUE, "apparatus": ""})
         response = auth_client.get(self.endpoint, SELECTION)
         assertContains(response, "<td>Not set</td>")
+
+    def test_options_disabled_without_config(self, auth_client: Client) -> None:
+        """Only Help is usable until a configuration is loaded."""
+        content = auth_client.get(self.endpoint, {"daq_version": "v1.0.0"}).content.decode()
+        assert "disabled" in _button(content, "reset")
+        assert "disabled" not in _button(content, "help")
+
+    def test_options_enabled_with_config(self, auth_client: Client) -> None:
+        """Reset becomes usable once a configuration is loaded."""
+        response = auth_client.get(self.endpoint, SELECTION)
+        content = response.content.decode()
+        for button_id in ("help", "reset"):
+            assert "disabled" not in _button(content, button_id)
+
+    def test_reset_reloads_selection(self, auth_client: Client) -> None:
+        """Reset re-requests the selection with the current version and session."""
+        content = auth_client.get(self.endpoint, SELECTION).content.decode()
+        reset = _button(content, "reset")
+        assert f'hx-get="{self.endpoint}"' in reset
+        assert 'hx-include="#daqVersion, #daqSession"' in reset

@@ -91,6 +91,20 @@
             <p class="text-muted mb-0">Select a configuration to view its tree.</p>
           {% endif %}
         </div>
+        <div class="col-lg-3 mt-4 mt-lg-0 d-grid gap-2 align-content-start"
+             id="options-panel">
+          <button type="button"
+                  class="btn btn-primary"
+                  id="help"
+                  data-bs-toggle="modal"
+                  data-bs-target="#helpModal">Help</button>
+          <button type="button"
+                  class="btn btn-warning"
+                  id="reset"
+                  hx-get="{% url 'runconf:configuration_selection' %}"
+                  hx-include="#daqVersion, #daqSession"
+                  {% if not selected_config %}disabled{% endif %}>Reset to Default</button>
+        </div>
       </div>
     </div>
   </div>
