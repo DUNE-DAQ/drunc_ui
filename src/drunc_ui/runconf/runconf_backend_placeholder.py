@@ -76,6 +76,24 @@ class ConfigurationOutcome(TypedDict):
     response: Response
 
 
+class RunconfCommandRequest(TypedDict):
+    """``RunconfCommandRequest``."""
+
+    command: Literal["QUIT", "CREATE_QUIT", "RESET", "HELP"]
+
+
+StringValue = TypedDict("StringValue", {"@type": str, "value": str})
+"""A ``google.protobuf.StringValue`` packed in an ``Any``."""
+
+
+class RunconfCommandResponse(TypedDict):
+    """``RunconfCommandResponse``. ``CREATE_QUIT`` details hold the created file's path."""
+
+    response: Response
+    command: Literal["QUIT", "CREATE_QUIT", "RESET", "HELP"]
+    details: NotRequired[StringValue]
+
+
 class MockCatalogue(TypedDict):
     """What the mocked server lists: an apparatus, its versions and their sessions."""
 
@@ -183,6 +201,22 @@ class MockRunconfService:
             info["session_name"] = session
             info["config_tree"] = _mock_config_tree(session)
         return info
+
+    def runconf_command(self, request: RunconfCommandRequest) -> RunconfCommandResponse:
+        """``runconf_command``: only ``CREATE_QUIT`` is mocked."""
+        command = request["command"]
+        if command != "CREATE_QUIT" or not self._open_session:
+            return {
+                "response": {"outcome": "FAIL", "message": f"{command} failed."},
+                "command": command,
+            }
+        apparatus = self._open_session.removesuffix("-session")
+        path = f"/mock/run-configs/{apparatus}_20260101T000000.data.xml"
+        return {
+            "response": {"outcome": "SUCCESS", "message": "Configuration saved"},
+            "command": command,
+            "details": {"@type": "type.googleapis.com/google.protobuf.StringValue", "value": path},
+        }
 
 
 def get_runconf_service() -> MockRunconfService:
