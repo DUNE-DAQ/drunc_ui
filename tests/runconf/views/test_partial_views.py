@@ -7,7 +7,7 @@ from http import HTTPStatus
 import pytest
 from django.test import Client
 from django.urls import reverse
-from pytest_django.asserts import assertContains, assertTemplateUsed
+from pytest_django.asserts import assertContains, assertNotContains, assertTemplateUsed
 
 from drunc_ui.runconf.runconf_backend_placeholder import (
     ConfigurationInfo,
@@ -151,7 +151,9 @@ class TestConfigurationSelectionView(LoginRequiredTest):
         assertContains(response, '<th scope="row">Apparatus</th>')
         assertContains(response, "<td>np02</td>")
         assertContains(response, "/mock/prod-configs/second-session.data.xml", count=1)
-        assertContains(response, "/mock/working-copies/second-session.data.xml", count=1)
+        assertContains(
+            response, "/mock/working-copies/second-session.data.xml", count=2
+        )  # card and create modal
         assertContains(response, "<td>second-session</td>")
         textarea = response.content.decode().split('id="configuration-tree"', 1)[1]
         assert "readonly" in textarea.split(">", 1)[0]
@@ -171,15 +173,31 @@ class TestConfigurationSelectionView(LoginRequiredTest):
     def test_options_disabled_without_config(self, auth_client: Client) -> None:
         """Only Help is usable until a configuration is loaded."""
         content = auth_client.get(self.endpoint, {"daq_version": "v1.0.0"}).content.decode()
+        assert "disabled" in _button(content, "create-run-config")
         assert "disabled" in _button(content, "reset")
         assert "disabled" not in _button(content, "help")
 
     def test_options_enabled_with_config(self, auth_client: Client) -> None:
-        """Reset becomes usable once a configuration is loaded."""
+        """Create and Reset become usable once a configuration is loaded."""
         response = auth_client.get(self.endpoint, SELECTION)
         content = response.content.decode()
-        for button_id in ("help", "reset"):
+        for button_id in ("create-run-config", "help", "reset"):
             assert "disabled" not in _button(content, button_id)
+
+    def test_create_modal(self, auth_client: Client) -> None:
+        """Confirm creating from the loaded working copy, showing the result in place."""
+        content = auth_client.get(self.endpoint, SELECTION).content.decode()
+        assert 'id="createConfigModal"' in content
+        assert "/mock/working-copies/second-session.data.xml" in content
+        confirm = _button(content, "confirm-create-run-config")
+        assert f'hx-post="{reverse("runconf:create_config")}"' in confirm
+        assert 'hx-target="#create-config-result"' in confirm
+        assert "X-CSRFToken" in confirm
+
+    def test_no_create_modal_without_config(self, auth_client: Client) -> None:
+        """Leave out the create modal until a configuration is loaded."""
+        response = auth_client.get(self.endpoint, {"daq_version": "v1.0.0"})
+        assertNotContains(response, 'id="createConfigModal"')
 
     def test_reset_reloads_selection(self, auth_client: Client) -> None:
         """Reset re-requests the selection with the current version and session."""
@@ -187,3 +205,61 @@ class TestConfigurationSelectionView(LoginRequiredTest):
         reset = _button(content, "reset")
         assert f'hx-get="{self.endpoint}"' in reset
         assert 'hx-include="#daqVersion, #daqSession"' in reset
+
+
+class TestCreateConfigView(LoginRequiredTest):
+    """Test the run configuration creation view."""
+
+    endpoint = reverse("runconf:create_config")
+
+    def test_get_not_allowed(self, auth_client: Client) -> None:
+        """Only POST creates a run configuration."""
+        response = auth_client.get(self.endpoint, SELECTION)
+        assert response.status_code == HTTPStatus.METHOD_NOT_ALLOWED
+
+    def test_create(self, auth_client: Client) -> None:
+        """Create from the opened configuration and show the result in the modal."""
+        response = auth_client.post(self.endpoint, SELECTION)
+        assertTemplateUsed(response, "runconf/partials/create_result.html")
+        path = "/mock/run-configs/second_20260101T000000.data.xml"
+        assert response.context["created_config"] == {
+            "path": path,
+            "drunc_command": (
+                f"drunc-unified-shell ssh-standalone {path} second-session mock-session"
+            ),
+        }
+        assertContains(response, path)
+        assertContains(response, "drunc-unified-shell ssh-standalone")
+
+    def test_create_failed(self, auth_client: Client, mocker) -> None:
+        """Show the server's message when it fails to create the configuration."""
+        mocker.patch.object(
+            MockRunconfService,
+            "runconf_command",
+            return_value={
+                "response": {"outcome": "FAIL"},
+                "command": "CREATE_QUIT",
+            },
+        )
+        response = auth_client.post(self.endpoint, SELECTION)
+        assertContains(response, "Failed to create the run configuration.")
+        assert "created_config" not in response.context
+
+    @pytest.mark.parametrize(
+        ("selection", "error"),
+        [
+            ({}, "Select a configuration before creating a run configuration."),
+            ({"daq_version": "v1.0.0"}, "Select a configuration before creating"),
+            ({"daq_version": "invalid"}, "Select an available DAQ version."),
+            (
+                {"daq_version": "v1.0.0", "session": "invalid"},
+                "Select an available session for this DAQ version.",
+            ),
+        ],
+    )
+    def test_invalid_selection(
+        self, auth_client: Client, selection: dict[str, str], error: str
+    ) -> None:
+        """Refuse to create without a valid loaded configuration."""
+        response = auth_client.post(self.endpoint, selection)
+        assertContains(response, error)

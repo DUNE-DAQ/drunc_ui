@@ -12,6 +12,7 @@ partial_urlpatterns = [
         partials.configuration_selection,
         name="configuration_selection",
     ),
+    path("create_config/", partials.create_config, name="create_config"),
 ]
 
 urlpatterns = [

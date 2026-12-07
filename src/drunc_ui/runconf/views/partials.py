@@ -6,10 +6,17 @@ from typing import Any
 from django.contrib.auth.decorators import login_required
 from django.http import HttpRequest, HttpResponse, QueryDict
 from django.shortcuts import render
+from django.views.decorators.http import require_POST
 
 from drunc_ui.runconf.runconf_backend_placeholder import MockRunconfService, get_runconf_service
 
 TEMPLATE = "runconf/partials/configuration_selection.html"
+CREATE_TEMPLATE = "runconf/partials/create_result.html"
+
+# runconfschema returns only the created file's path, so drunc_ui builds the
+# command that boots it.
+DRUNC_PROCESS_MANAGER = "ssh-standalone"
+DRUNC_SESSION_NAME = "mock-session"
 
 
 def _selection_context(params: QueryDict) -> tuple[dict[str, Any], MockRunconfService]:
@@ -71,3 +78,33 @@ def configuration_selection(request: HttpRequest) -> HttpResponse:
     """View that renders the version and session selection and the selected configuration."""
     context, _ = _selection_context(request.GET)
     return render(request=request, template_name=TEMPLATE, context=context)
+
+
+@login_required
+@require_POST
+def create_config(request: HttpRequest) -> HttpResponse:
+    """Create a run configuration and render the result into the create modal's body."""
+    context, service = _selection_context(request.POST)
+    selected_config = context["selected_config"]
+    if selected_config is None:
+        if not context["selection_error"]:
+            context["selection_error"] = (
+                "Select a configuration before creating a run configuration."
+            )
+        return render(request=request, template_name=CREATE_TEMPLATE, context=context)
+
+    created = service.runconf_command({"command": "CREATE_QUIT"})
+    if created["response"]["outcome"] != "SUCCESS" or "details" not in created:
+        context["selection_error"] = "Failed to create the run configuration."
+        return render(request=request, template_name=CREATE_TEMPLATE, context=context)
+
+    path = created["details"]["value"]
+    session_name = selected_config["session_in_config"]
+    context["created_config"] = {
+        "path": path,
+        "drunc_command": (
+            f"drunc-unified-shell {DRUNC_PROCESS_MANAGER} {path} {session_name} "
+            f"{DRUNC_SESSION_NAME}"
+        ),
+    }
+    return render(request=request, template_name=CREATE_TEMPLATE, context=context)

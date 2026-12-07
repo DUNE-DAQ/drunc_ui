@@ -94,6 +94,12 @@
         <div class="col-lg-3 mt-4 mt-lg-0 d-grid gap-2 align-content-start"
              id="options-panel">
           <button type="button"
+                  class="btn btn-success"
+                  id="create-run-config"
+                  data-bs-toggle="modal"
+                  data-bs-target="#createConfigModal"
+                  {% if not selected_config %}disabled{% endif %}>Create Run Configuration</button>
+          <button type="button"
                   class="btn btn-primary"
                   id="help"
                   data-bs-toggle="modal"
@@ -108,4 +114,7 @@
       </div>
     </div>
   </div>
+  {% if selected_config %}
+    {% include "runconf/partials/create_modal.html" %}
+  {% endif %}
 </div>
